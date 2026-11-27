@@ -2,13 +2,10 @@
 *.env
 *.env.*
 vendor/
+bin/
+obj/
 node_modules/
 docker/jenkins/
-storage/app/
-storage/framework/
-storage/logs/
+storage/
 bootstrap/cache/
-public/storage
 .phpunit.cache/
-tests/
-scripts/

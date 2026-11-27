@@ -1,6 +1,11 @@
 *.log
 .DS_Store
 .env*
+/bin/
+/obj/
+/bootstrap/cache/
+/storage/framework/
+/storage/logs/
 *.env
 *.env.*
 .phpactor.json

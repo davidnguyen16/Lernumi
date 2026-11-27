@@ -1,6 +1,6 @@
 # Mô hình dữ liệu backend hiện tại
 
-Tài liệu này đối chiếu các migration Laravel của backend ngày 30/10/2026. [File draw.io cũ](lernumi-erd.drawio) giữ thiết kế lịch sử; khi có khác biệt, lấy [migration](../server/database/migrations/) và tài liệu này làm mốc cho code hiện tại.
+Tài liệu này đối chiếu các migration PostgreSQL của backend. [File draw.io cũ](lernumi-erd.drawio) giữ thiết kế lịch sử; khi có khác biệt, lấy [migration](../server/Persistence/Migrations/) và tài liệu này làm mốc cho code hiện tại.
 
 Các sơ đồ chia theo nghiệp vụ để dễ đọc; tên bảng lặp lại ở nhiều sơ đồ vẫn là cùng một bảng. Cột được ghi là các khóa và dữ liệu chính, không phải toàn bộ timestamps/index. `||` nghĩa là một, `o|` là không hoặc một, `o{` là không hoặc nhiều. Quan hệ có nhãn `nullable` cho phép chưa gắn bản ghi cha.
 
@@ -141,7 +141,7 @@ erDiagram
     }
 ```
 
-`sessions` là phiên đăng nhập database của Laravel, không phải work session của tool. Sanctum personal access token dùng cặp polymorphic `tokenable_type/tokenable_id`; đường nét đứt là quan hệ Eloquent, không có FK SQL từ tokenable tới users. `password_reset_tokens.email` cũng không có FK tới users; reset token và session được quản lý qua dịch vụ auth.
+`sessions` là phiên đăng nhập lưu trong PostgreSQL, không phải work session của tool. Personal access token dùng cặp polymorphic `tokenable_type/tokenable_id`; đường nét đứt là quan hệ ở tầng ứng dụng, không có FK SQL từ tokenable tới users. `password_reset_tokens.email` cũng không có FK tới users; reset token và session được quản lý qua dịch vụ auth.
 
 ## Làm bài cá nhân/nhóm, chấm bài và lịch
 
@@ -289,4 +289,4 @@ Workspace là phần chung. `personal_workspaces` và `assignment_workspaces` d�
 
 Khi tạo recording, work session ghim version tool lúc làm bài. Khi mở replay, runtime chọn version đang active tại thời điểm mở; version ghi gốc vẫn giữ nguyên để kiểm tra khả năng tương thích. Refresh token của runtime đang mở giữ nguyên runtime version đã chọn.
 
-Xem [API reference](api-reference.md), [hướng dẫn frontend](frontend-integration.md) và [migration workspace/runtime](../server/database/migrations/2026_10_30_000010_create_workspace_runtime.php) khi đi từ quan hệ dữ liệu sang endpoint cụ thể.
+Xem [API reference](api-reference.md), [hướng dẫn frontend](frontend-integration.md) và [migration workspace/runtime](../server/Persistence/Migrations/2026_10_30_000010_create_workspace_runtime.sql) khi đi từ quan hệ dữ liệu sang endpoint cụ thể.

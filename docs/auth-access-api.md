@@ -1,16 +1,16 @@
 # Authentication and authorization API
 
-Base URL: `/api/v1`. Requests and responses use JSON and camelCase. Validation errors return `422` with Laravel's `message` and `errors`; missing authentication returns `401`; denied permissions return `403`; missing or cross-institution resources return `404`; conflicting state returns `409`. Protected endpoints accept a Sanctum browser session or personal bearer token. Passwords never appear in responses.
+Base URL: `/api/v1`. Requests and responses use JSON and camelCase. Validation errors return `422` with `message` and `errors`; missing authentication returns `401`; denied permissions return `403`; missing or cross-institution resources return `404`; conflicting state returns `409`. Protected endpoints accept a browser session or personal bearer token. Passwords never appear in responses.
 
 ## Browser session flow
 
 1. Send `GET /sanctum/csrf-cookie` with credentials enabled.
 2. Read and URL-decode the `XSRF-TOKEN` cookie and send it as `X-XSRF-TOKEN` on mutations, including login and registration. Keep `credentials: 'include'` on all API calls. Axios can use `withCredentials` and `withXSRFToken`.
-3. `POST /auth/login` accepts `{email,password,remember?}`. `POST /auth/register` accepts `{name?,firstName?,lastName?,email,password,passwordConfirmation}`; supply either `name` or a first/last name. Passwords require at least ten characters, letters and numbers, and may contain at most 72 bytes to prevent bcrypt truncation. `password_confirmation` is also accepted for Laravel clients. Registration never grants system administrator access.
+3. `POST /auth/login` accepts `{email,password,remember?}`. `POST /auth/register` accepts `{name?,firstName?,lastName?,email,password,passwordConfirmation}`; supply either `name` or a first/last name. Passwords require at least ten characters, letters and numbers, and may contain at most 72 bytes to prevent bcrypt truncation. `password_confirmation` is also accepted for compatibility. Registration never grants system administrator access.
 4. Both responses, and `GET /auth/session`, return `{data:{user,contexts,isAdmin}}`. Each context has `id`, `roleAssignmentId`, `institution:{id,name}`, `role:{id,roleCode,roleName,scopeType}`, `permissions` and `offeringIds`. A role context with no offering scopes grants no offering permissions. `user` includes `id,name,firstName,lastName,email,emailVerified,isAdmin,isSystemAdmin,isActive,avatarUrl,createdAt`.
 5. `POST /auth/logout` ends the current browser session or bearer token; `POST /auth/logout-all` revokes every session, token and tool runtime session belonging to the account.
 
-The browser's origin must be allowed by the backend CORS and Sanctum settings. Auth routes always start a CSRF-protected web session. Business routes use Sanctum's stateful API middleware; do not send bearer tokens from the browser when using cookie sessions.
+The browser's origin must be allowed by the backend CORS and stateful domain settings. Auth routes always start a CSRF-protected web session. Business routes use the stateful API middleware; do not send bearer tokens from the browser when using cookie sessions.
 
 ## Account endpoints
 

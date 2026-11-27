@@ -1,6 +1,6 @@
 # Kết nối frontend với Lernumi API
 
-Frontend Next.js trong `client/` đã nối với backend Laravel ở `/api/v1`. Tài liệu này mô tả cách chạy và tổ chức phần kết nối để bạn đọc code hoặc mở rộng. Danh sách endpoint đầy đủ nằm trong [API reference](api-reference.md); có thể kiểm tra trực tiếp bằng `docker compose -f server/compose.yaml exec -T api php artisan route:list --path=api`. Jenkins CI/CD và triển khai EC2 do bạn thực hiện theo [hướng dẫn triển khai](ec2-jenkins-guide.md).
+Frontend Next.js trong `client/` đã nối với backend ASP.NET Core ở `/api/v1`. Tài liệu này mô tả cách chạy và tổ chức phần kết nối để bạn đọc code hoặc mở rộng. Danh sách endpoint đầy đủ nằm trong [API reference](api-reference.md); có thể kiểm tra trực tiếp bằng `docker compose -f server/compose.yaml exec -T api dotnet Lernumi.Api.dll routes`. Jenkins CI/CD và triển khai EC2 do bạn thực hiện theo [hướng dẫn triển khai](ec2-jenkins-guide.md).
 
 ## 1. Chạy local và chọn cùng hostname
 
@@ -10,19 +10,19 @@ Frontend Next.js trong `client/` đã nối với backend Laravel ở `/api/v1`.
 - `CORS_ALLOWED_ORIGINS` chứa origin frontend chính xác, gồm scheme và port. `SANCTUM_STATEFUL_DOMAINS` chứa hostname frontend cùng port, không có scheme: `localhost:3001`.
 - Với local HTTP, giữ `SESSION_DOMAIN=null`, `SESSION_SECURE_COOKIE=false`. Dùng session database để quản lý đăng nhập trên nhiều thiết bị.
 
-`client/next.config.ts` đã có rewrite cho `/api/*` và `/sanctum/*` tới `LERNUMI_API_URL` (mặc định `http://localhost:8000`). Browser gọi cùng origin frontend; đường dẫn CSRF nằm ngoài `/api/v1`. `FRONTEND_URL` trong môi trường frontend mặc định là `http://localhost:3001`, dùng làm Origin khi server component gọi Laravel.
+`client/next.config.ts` đã có rewrite cho `/api/*` và `/sanctum/*` tới `LERNUMI_API_URL` (mặc định `http://localhost:8000`). Browser gọi cùng origin frontend; đường dẫn CSRF nằm ngoài `/api/v1`. `FRONTEND_URL` trong môi trường frontend mặc định là `http://localhost:3001`, dùng làm Origin khi server component gọi API.
 
 Từ thư mục gốc, chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps1 -Client` để khởi động backend, PostgreSQL và frontend. Cần Docker Desktop, Node.js và pnpm; cấu hình `server/.env` riêng trước khi chạy. Nếu backend đang chạy, có thể chạy `pnpm install --frozen-lockfile` rồi `pnpm dev` trong `client/`. Frontend dùng các địa chỉ local mặc định khi không có file môi trường. Cấu hình tùy chỉnh được giữ riêng trong `client/.env.local`; các file môi trường và template không được lưu trong Git.
 
 Tài khoản local là `admin@lernumi.test`, `teacher@lernumi.test`, `student@lernumi.test`, cùng mật khẩu `LernumiDemo123!`. Runtime tool dùng `http://127.0.0.1:8000`; giữ frontend ở `localhost` để tách cookie giữa hai hostname.
 
-Production nên có hai hostname: `app.example.com` phục vụ frontend và proxy `/api/*`, `/sanctum/csrf-cookie` tới Laravel; `tools.example.com` dành riêng cho runtime. Khi đó helper browser dùng origin hiện tại và `SESSION_DOMAIN=null` giữ cookie host-only. Không đặt cookie domain thành `.example.com`.
+Production nên có hai hostname: `app.example.com` phục vụ frontend và proxy `/api/*`, `/sanctum/csrf-cookie` tới API; `tools.example.com` dành riêng cho runtime. Khi đó helper browser dùng origin hiện tại và `SESSION_DOMAIN=null` giữ cookie host-only. Không đặt cookie domain thành `.example.com`.
 
 Nếu tách API thành `api.example.com`, cookie XSRF host-only của API không đọc được qua `document.cookie` trên `app.example.com`. Helper dưới đây áp dụng local cùng hostname khác port, hoặc production có proxy cùng origin. Muốn mô hình ba hostname phải tự bổ sung BFF/proxy hay cơ chế cấp CSRF token phù hợp; chỉ chỉnh CORS chưa đủ.
 
-## 2. Đăng nhập bằng cookie Sanctum
+## 2. Đăng nhập bằng cookie phiên
 
-Gọi `GET /sanctum/csrf-cookie` trước khi đăng ký/đăng nhập. Với request ghi dữ liệu, gửi cookie và header `X-XSRF-TOKEN` lấy từ cookie `XSRF-TOKEN` sau khi URL decode. Đây là luồng SPA của [Laravel Sanctum](https://laravel.com/docs/13.x/sanctum#csrf-protection).
+Gọi `GET /sanctum/csrf-cookie` trước khi đăng ký/đăng nhập. Với request ghi dữ liệu, gửi cookie và header `X-XSRF-TOKEN` lấy từ cookie `XSRF-TOKEN` sau khi URL decode. Endpoint và cấu trúc cookie được giữ để frontend tiếp tục dùng luồng CSRF hiện có.
 
 Helper dùng trong giao diện nằm tại `client/src/lib/api/client.ts`. Nó tự khởi tạo CSRF, gửi cookie, hỗ trợ JSON/FormData/raw bytes và thử làm mới CSRF một lần khi server trả `419`. Ví dụ dùng helper hiện có:
 
@@ -44,15 +44,15 @@ Sau reload trang, gọi `GET /auth/session` để khôi phục `{data: {user, co
 
 Với upload, truyền `FormData` vào `body` của helper; browser tự đặt `Content-Type` cùng multipart boundary. Download binary dùng đường dẫn API cùng origin để gửi cookie, không parse qua JSON helper.
 
-`client/next.config.ts` đặt `experimental.proxyClientMaxBodySize: '30mb'` để upload qua Next không bị cắt ở mức buffer mặc định 10 MiB. Giữ cấu hình này trong bản build; mức 30 MiB khớp PHP `post_max_size=30M`, còn giới hạn nghiệp vụ vẫn là document 20 MiB và tool ZIP 25 MiB. Khi tự cấu hình production proxy, cho phép đủ multipart body (ví dụ 32 MiB theo hướng dẫn triển khai) và kiểm tra upload qua toàn bộ đường browser → Next/proxy → Laravel.
+`client/next.config.ts` đặt `experimental.proxyClientMaxBodySize: '30mb'` để upload qua Next không bị cắt ở mức buffer mặc định 10 MiB. Giữ cấu hình này trong bản build; API nhận request tối đa 32 MiB, document tối đa 20 MiB và ZIP tool tối đa 25 MiB. Khi tự cấu hình production proxy, cho phép đủ multipart body (ví dụ 32 MiB theo hướng dẫn triển khai) và kiểm tra upload qua toàn bộ đường browser → Next/proxy → API.
 
-`client/src/lib/api/server.ts` tải dữ liệu trong Next Server Component: chuyển tiếp `Cookie` của request tới Laravel, đặt `Origin` đúng frontend cho stateful API và dùng `cache: 'no-store'` cho dữ liệu cá nhân. Chỉ chuyển tiếp tới backend đã cấu hình. `requireSession()` bảo vệ layout; `context.ts` xử lý context đang chọn và quyền hiển thị của UI.
+`client/src/lib/api/server.ts` tải dữ liệu trong Next Server Component: chuyển tiếp `Cookie` của request tới API, đặt `Origin` đúng frontend cho stateful API và dùng `cache: 'no-store'` cho dữ liệu cá nhân. Chỉ chuyển tiếp tới backend đã cấu hình. `requireSession()` bảo vệ layout; `context.ts` xử lý context đang chọn và quyền hiển thị của UI.
 
 ## 3. Đọc response đúng theo endpoint
 
-Đa số ID nghiệp vụ dùng UUID; permission nhận diện bằng code, ID personal access token của Sanctum là số và ID phiên đăng nhập là chuỗi. Field JSON dùng camelCase; ngày giờ thông thường là ISO 8601 có múi giờ. Riêng `lastActivity` trong danh sách phiên là Unix timestamp theo giây. Ngày kế hoạch là ngày dân sự `YYYY-MM-DD`, giữ nguyên chuỗi này thay vì đổi qua timezone của JavaScript.
+Đa số ID nghiệp vụ dùng UUID; permission nhận diện bằng code, ID personal access token là số và ID phiên đăng nhập là chuỗi. Field JSON dùng camelCase; ngày giờ thông thường là ISO 8601 có múi giờ. Riêng `lastActivity` trong danh sách phiên là Unix timestamp theo giây. Ngày kế hoạch là ngày dân sự `YYYY-MM-DD`, giữ nguyên chuỗi này thay vì đổi qua timezone của JavaScript.
 
-Resource CRUD thông thường trả `{data: {...}}`; danh sách Laravel có `{data: [...], links: {...}, meta: {...}}`. Các API học tập có payload theo nghiệp vụ:
+Resource CRUD thông thường trả `{data: {...}}`; danh sách phân trang có `{data: [...], links: {...}, meta: {...}}`. Các API học tập có payload theo nghiệp vụ:
 
 | API | Payload chính |
 | --- | --- |
@@ -108,7 +108,7 @@ Tool dùng hợp đồng riêng `/api/tool/v1`, với Bearer capability token, k
 
 `WORK` và `PERSONAL` là mode của request launch; runtime session trả `mode: OWNER`. Launch `REPLAY` trả runtime mode `REVIEWER`. Workspace cá nhân vẫn có kind `PERSONAL`.
 
-Runtime nằm trên hostname riêng. Token mặc định sống 300 giây theo `server/config/tools.php`; refresh qua `/api/tool/v1/token` trước khi hết hạn. Dùng nguyên URL bootstrap server trả về, tránh đưa token vào query/log. Personal workspace không có lịch sử ghi hoạt động; replay chỉ đọc.
+Runtime nằm trên hostname riêng. `TOOL_TOKEN_TTL` mặc định là 300 giây. Refresh qua `/api/tool/v1/token` trước khi hết hạn. Dùng nguyên URL bootstrap server trả về, tránh đưa token vào query/log. Personal workspace không có lịch sử ghi hoạt động. Replay chỉ đọc.
 
 Khi mở replay, server chọn **phiên bản tool đang active tại lúc mở**, còn work session được ghi vẫn giữ `toolVersionId` gốc. Runtime đã mở tiếp tục dùng phiên bản đã chọn khi refresh token. `currentRuntimeCompatible` trong danh sách replay cho biết phiên bản ghi có trùng phiên bản runtime hiện tại hay không; tool cần xử lý tương thích dữ liệu cũ thay vì giả định hai phiên bản luôn giống nhau.
 
@@ -128,4 +128,4 @@ Khi đọc file, lưu ETag/hash. `PUT .../documents/{document}/content` gửi ra
 | `428` | Thiếu `If-Match` khi lưu nội dung file |
 | `429` | Báo giới hạn tần suất và đợi theo response |
 
-Laravel validation thường có `{message, errors: {field: [message]}}`; transport tool có thể có `{error: {code, message, details}}`. Helper xử lý cả hai khi hiển thị lỗi. Response `204` không có JSON.
+Lỗi validation thường có `{message, errors: {field: [message]}}`; transport tool có thể có `{error: {code, message, details}}`. Helper xử lý cả hai khi hiển thị lỗi. Response `204` không có JSON.

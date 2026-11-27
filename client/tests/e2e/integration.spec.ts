@@ -1,14 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-
-async function signIn(page: Page, account: 'admin' | 'teacher' | 'student') {
-    await page.goto('/auth');
-    await page.getByLabel('Email', { exact: true }).fill(`${account}@lernumi.test`);
-    await page.getByLabel('Password', { exact: true }).fill(process.env.E2E_PASSWORD ?? 'LernumiDemo123!');
-    const login = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/v1/auth/login'));
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    expect((await login).status()).toBe(200);
-    await expect(page).toHaveURL(/\/navigation\/dashboard/, { timeout: 60_000 });
-}
+import { signIn } from './sign-in';
 
 test.beforeEach(async ({ baseURL }) => {
     if (!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname)) throw new Error('These demo tests must run against a local frontend.');

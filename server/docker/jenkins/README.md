@@ -24,7 +24,7 @@ The startup Groovy script registers the agent and shares its generated credentia
 
 The Docker-in-Docker service requires `privileged: true`, following Jenkins' local Docker installation pattern. Run trusted jobs in this local learning environment. It uses a separate engine rather than mounting the Docker Desktop host socket.
 
-The agent and its Docker engine mount the workspace volume at the same path. This allows job containers to bind-mount checked-out source files, including relative paths resolved by Compose. PHP and Composer belong in job containers; browser E2E also needs Chromium and its system libraries installed in a suitable job image.
+The agent and its Docker engine mount the workspace volume at the same path. This allows job containers to bind-mount checked-out source files, including relative paths resolved by Compose. The API image builds with the .NET SDK and runs on ASP.NET Core; browser E2E also needs Chromium and its system libraries installed in a suitable job image.
 
 ## Verify the environment
 

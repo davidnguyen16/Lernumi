@@ -8,9 +8,9 @@ Các ký hiệu như `<institution-uuid>`, `<assessment-uuid>` cần được th
 
 Local: frontend http://localhost:3001, backend http://localhost:8000. Dùng localhost cho business API. Host 127.0.0.1:8000 được dùng làm origin riêng của tool trong cấu hình local; gọi business API trên host đó có thể nhận 404 theo ranh giới origin.
 
-Production nên phục vụ app và /api cùng origin qua reverse proxy, ví dụ https://app.example.com; tool dùng hostname khác, ví dụ https://tools.example.net. Giữ SESSION_DOMAIN=null để cookie đăng nhập chỉ thuộc host app. Sanctum stateful domains chỉ chứa app/frontend, không thêm hostname tool. Khác port trên cùng hostname chưa tạo được ranh giới cookie cho tool.
+Production nên phục vụ app và /api cùng origin qua reverse proxy, ví dụ https://app.example.com; tool dùng hostname khác, ví dụ https://tools.example.net. Giữ SESSION_DOMAIN=null để cookie đăng nhập chỉ thuộc host app. Danh sách stateful domains chỉ chứa app/frontend, không thêm hostname tool. Khác port trên cùng hostname chưa tạo được ranh giới cookie cho tool.
 
-Browser dùng Sanctum cookie session:
+Browser dùng cookie phiên:
 
 1. GET /sanctum/csrf-cookie với credentials: include.
 2. Đọc cookie XSRF-TOKEN, URL-decode giá trị rồi gửi header X-XSRF-TOKEN cho POST/PUT/PATCH/DELETE, kể cả login/register.
@@ -41,7 +41,7 @@ const payload = await response.json();
 if (!response.ok) throw payload;
 ~~~
 
-Frontend hiện proxy `/api/*` và `/sanctum/*` tới Laravel để browser gọi cùng origin. Nếu gọi localhost:8000 trực tiếp từ localhost:3001, thay URL tương ứng, bật credentialed CORS và Sanctum stateful domains đã cấu hình. Các route auth có CSRF/session riêng; business routes nhận session qua Sanctum.
+Frontend hiện proxy `/api/*` và `/sanctum/*` tới ASP.NET Core để browser gọi cùng origin. Nếu gọi localhost:8000 trực tiếp từ localhost:3001, thay URL tương ứng, bật credentialed CORS và Danh sách stateful domains đã cấu hình. Các route auth có CSRF/session riêng; business routes nhận session qua middleware phiên.
 
 Client ngoài browser có thể dùng Authorization: Bearer `<personal-access-token>` trên business routes. Token này được tạo tại POST /auth/tokens sau khi đăng nhập và xác nhận currentPassword. Đây là token tài khoản; JWT tool là loại khác và chỉ dùng cho runtime API.
 
@@ -68,7 +68,7 @@ Phần lớn resource CRUD trả JSON có data. Tuy nhiên learning và runtime 
 | Document content, avatar, logo, ZIP download | Bytes trực tiếp với Content-Type phù hợp |
 | Xóa/đăng xuất thành công | Thường 204, không có JSON body |
 
-Resource fields dùng camelCase. Laravel pagination metadata thường dùng current_page,per_page,last_page,total và có links; access member/audit list dùng currentPage,lastPage,perPage,total. Learning list meta dùng snake_case. Điểm score/outOf của mark được serialize thành decimal string, ví dụ "82.50"; weight của assessment là number.
+Resource fields dùng camelCase. Pagination metadata thường dùng current_page,per_page,last_page,total và có links; access member/audit list dùng currentPage,lastPage,perPage,total. Learning list meta dùng snake_case. Điểm score/outOf của mark được serialize thành decimal string, ví dụ "82.50"; weight của assessment là number.
 
 Academic list mặc định 15 phần tử, nhận page/per_page và alias perPage; sort dùng tên field hoặc dấu trừ, ví dụ sort=-year. Từng controller chỉ áp dụng sort mà resource đó hỗ trợ. Subject nhận sort=subjectCode,name,createdAt và chiều giảm dần. Tool/workspace list nhận per_page, page. Access list nhận perPage, page (mặc định 20). Learning nhận perPage, page (mặc định 15). Cursor document/replay có limit riêng.
 
@@ -436,223 +436,223 @@ Runtime FormRequest validation trả error.code=VALIDATION_ERROR và error.field
 
 ## 12. Toàn bộ API routes
 
-Bảng đồng bộ với các file route API ngày 2026-11-03; có thể kiểm tra lại bằng `php artisan route:list --path=api --json`. GET routes cũng hỗ trợ HEAD; bảng bỏ HEAD để dễ đọc. Tất cả path bên dưới là path đầy đủ. Prefix /admin vẫn có kiểm quyền trong controller, không chỉ dựa vào tên URL.
+Bảng URL đối chiếu với route API hiện tại; có thể kiểm tra lại bằng `dotnet run --project server -- routes`. GET routes cũng hỗ trợ HEAD; bảng bỏ HEAD để dễ đọc. Tất cả path bên dưới là path đầy đủ. Prefix /admin vẫn có kiểm quyền trong controller, không chỉ dựa vào tên URL.
 
 ### Account, session và system users
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/v1/admin/audit | AdminUserController@audit | Access-management audit theo scope |
-| GET | /api/v1/admin/users | AdminUserController@index | Danh sách user (system admin) |
-| POST | /api/v1/admin/users | AdminUserController@store | Tạo user (system admin) |
-| GET | /api/v1/admin/users/{user} | AdminUserController@show | Đọc user (system admin) |
-| PUT / PATCH | /api/v1/admin/users/{user} | AdminUserController@update | Sửa/disable user; giữ admin cuối cùng |
-| POST | /api/v1/auth/email/verification-notification | AuthController@resendVerification | Gửi lại email verification |
-| POST | /api/v1/auth/forgot-password | AuthController@forgotPassword | Gửi reset email không lộ account existence |
-| POST | /api/v1/auth/login | AuthController@login | Đăng nhập bằng cookie session |
-| POST | /api/v1/auth/logout | AuthController@logout | Đăng xuất phiên/PAT hiện tại |
-| POST | /api/v1/auth/logout-all | AuthController@logoutAll | Thu hồi mọi session/PAT/runtime |
-| PUT | /api/v1/auth/password | AuthController@password | Đổi password và thu hồi các phiên |
-| POST | /api/v1/auth/register | AuthController@register | Đăng ký user thường và tạo session |
-| POST | /api/v1/auth/reset-password | AuthController@resetPassword | Đặt password từ reset token một lần |
-| GET | /api/v1/auth/session | AuthController@session | User và active role contexts hiện tại |
-| GET | /api/v1/auth/sessions | AuthController@sessions | Danh sách phiên đăng nhập của chính user |
-| DELETE | /api/v1/auth/sessions/{session} | AuthController@revokeSession | Thu hồi một phiên của chính user |
-| GET | /api/v1/auth/tokens | AuthController@tokens | Danh sách PAT metadata của user |
-| POST | /api/v1/auth/tokens | AuthController@createToken | Tạo PAT sau xác nhận password |
-| DELETE | /api/v1/auth/tokens/{token} | AuthController@deleteToken | Thu hồi PAT của chính user |
-| GET | /api/v1/auth/verify-email/{id}/{hash} | AuthController@verifyEmail | Xác nhận email bằng signed link |
-| GET | /api/v1/institutions/{institution}/audit | AdminUserController@audit | Access-management audit theo scope |
-| GET | /api/v1/me | AuthController@profile | Profile của user hiện tại |
-| PATCH | /api/v1/me | AuthController@updateProfile | Sửa profile; đổi email cần password |
-| POST | /api/v1/me/avatar | AuthController@avatar | Upload avatar của chính user |
-| DELETE | /api/v1/me/avatar | AuthController@deleteAvatar | Xóa avatar của chính user |
-| GET | /api/v1/permissions | AdminUserController@permissions | Catalog permission cho role editor |
-| GET | /api/v1/users/{user}/avatar | AuthController@showAvatar | Đọc avatar đã upload |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/v1/admin/audit | Access-management audit theo scope |
+| GET | /api/v1/admin/users | Danh sách user (system admin) |
+| POST | /api/v1/admin/users | Tạo user (system admin) |
+| GET | /api/v1/admin/users/{user} | Đọc user (system admin) |
+| PUT / PATCH | /api/v1/admin/users/{user} | Sửa/disable user; giữ admin cuối cùng |
+| POST | /api/v1/auth/email/verification-notification | Gửi lại email verification |
+| POST | /api/v1/auth/forgot-password | Gửi reset email không lộ account existence |
+| POST | /api/v1/auth/login | Đăng nhập bằng cookie session |
+| POST | /api/v1/auth/logout | Đăng xuất phiên/PAT hiện tại |
+| POST | /api/v1/auth/logout-all | Thu hồi mọi session/PAT/runtime |
+| PUT | /api/v1/auth/password | Đổi password và thu hồi các phiên |
+| POST | /api/v1/auth/register | Đăng ký user thường và tạo session |
+| POST | /api/v1/auth/reset-password | Đặt password từ reset token một lần |
+| GET | /api/v1/auth/session | User và active role contexts hiện tại |
+| GET | /api/v1/auth/sessions | Danh sách phiên đăng nhập của chính user |
+| DELETE | /api/v1/auth/sessions/{session} | Thu hồi một phiên của chính user |
+| GET | /api/v1/auth/tokens | Danh sách PAT metadata của user |
+| POST | /api/v1/auth/tokens | Tạo PAT sau xác nhận password |
+| DELETE | /api/v1/auth/tokens/{token} | Thu hồi PAT của chính user |
+| GET | /api/v1/auth/verify-email/{id}/{hash} | Xác nhận email bằng signed link |
+| GET | /api/v1/institutions/{institution}/audit | Access-management audit theo scope |
+| GET | /api/v1/me | Profile của user hiện tại |
+| PATCH | /api/v1/me | Sửa profile; đổi email cần password |
+| POST | /api/v1/me/avatar | Upload avatar của chính user |
+| DELETE | /api/v1/me/avatar | Xóa avatar của chính user |
+| GET | /api/v1/permissions | Catalog permission cho role editor |
+| GET | /api/v1/users/{user}/avatar | Đọc avatar đã upload |
 
 ### Academic, discovery, health và media
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/v1/admin/assessments | AdminAcademicController@assessments | Danh sách assessments liên institution (system admin) |
-| GET | /api/v1/admin/institutions | InstitutionController@index | Institution được quyền xem; admin route yêu cầu system admin |
-| POST | /api/v1/admin/institutions | InstitutionController@store | Tạo institution |
-| GET | /api/v1/admin/institutions/{institution} | InstitutionController@show | Đọc institution |
-| PUT / PATCH | /api/v1/admin/institutions/{institution} | InstitutionController@update | Cập nhật institution |
-| DELETE | /api/v1/admin/institutions/{institution} | InstitutionController@destroy | Xóa institution |
-| GET | /api/v1/admin/offerings | AdminAcademicController@offerings | Danh sách offerings liên institution (system admin) |
-| GET | /api/v1/admin/subjects | AdminAcademicController@subjects | Danh sách subjects liên institution (system admin) |
-| GET | /api/v1/admin/terms | AdminAcademicController@terms | Danh sách terms liên institution (system admin) |
-| GET | /api/v1/health | HealthController@show | Public database/schema readiness check |
-| GET | /api/v1/institution-directory | InstitutionController@directory | Directory institution cho onboarding/request role |
-| GET | /api/v1/institutions | InstitutionController@index | Institution được quyền xem; admin route yêu cầu system admin |
-| GET | /api/v1/institutions/{institution} | InstitutionController@show | Đọc institution |
-| PUT / PATCH | /api/v1/institutions/{institution} | InstitutionController@update | Cập nhật institution |
-| GET | /api/v1/institutions/{institution}/logo | MediaController@showLogo | Đọc institution logo |
-| POST | /api/v1/institutions/{institution}/logo | MediaController@storeLogo | Upload institution logo với settings.update |
-| DELETE | /api/v1/institutions/{institution}/logo | MediaController@destroyLogo | Xóa institution logo với settings.update |
-| GET | /api/v1/institutions/{institution}/offerings | OfferingController@index | Danh sách offering |
-| POST | /api/v1/institutions/{institution}/offerings | OfferingController@store | Tạo offering |
-| GET | /api/v1/institutions/{institution}/offerings/{offering} | OfferingController@show | Đọc offering |
-| PUT / PATCH | /api/v1/institutions/{institution}/offerings/{offering} | OfferingController@update | Cập nhật offering |
-| DELETE | /api/v1/institutions/{institution}/offerings/{offering} | OfferingController@destroy | Xóa offering |
-| GET | /api/v1/institutions/{institution}/offerings/{offering}/assessments | AssessmentController@index | Danh sách assessment |
-| POST | /api/v1/institutions/{institution}/offerings/{offering}/assessments | AssessmentController@store | Tạo assessment |
-| GET | /api/v1/institutions/{institution}/offerings/{offering}/assessments/{assessment} | AssessmentController@show | Đọc assessment |
-| PUT / PATCH | /api/v1/institutions/{institution}/offerings/{offering}/assessments/{assessment} | AssessmentController@update | Cập nhật assessment |
-| DELETE | /api/v1/institutions/{institution}/offerings/{offering}/assessments/{assessment} | AssessmentController@destroy | Xóa assessment |
-| GET | /api/v1/institutions/{institution}/subjects | SubjectController@index | Danh sách subject |
-| POST | /api/v1/institutions/{institution}/subjects | SubjectController@store | Tạo subject |
-| GET | /api/v1/institutions/{institution}/subjects/{subject} | SubjectController@show | Đọc subject |
-| PUT / PATCH | /api/v1/institutions/{institution}/subjects/{subject} | SubjectController@update | Cập nhật subject |
-| DELETE | /api/v1/institutions/{institution}/subjects/{subject} | SubjectController@destroy | Xóa subject |
-| GET | /api/v1/institutions/{institution}/terms | StudyTermController@index | Danh sách study term |
-| POST | /api/v1/institutions/{institution}/terms | StudyTermController@store | Tạo study term |
-| GET | /api/v1/institutions/{institution}/terms/{term} | StudyTermController@show | Đọc study term |
-| PUT / PATCH | /api/v1/institutions/{institution}/terms/{term} | StudyTermController@update | Cập nhật study term |
-| DELETE | /api/v1/institutions/{institution}/terms/{term} | StudyTermController@destroy | Xóa study term |
-| GET | /api/v1/institutions/{institution}/terms/{term}/periods | StudyTermPeriodController@index | Danh sách term period |
-| POST | /api/v1/institutions/{institution}/terms/{term}/periods | StudyTermPeriodController@store | Tạo term period |
-| GET | /api/v1/institutions/{institution}/terms/{term}/periods/{period} | StudyTermPeriodController@show | Đọc term period |
-| PUT / PATCH | /api/v1/institutions/{institution}/terms/{term}/periods/{period} | StudyTermPeriodController@update | Cập nhật term period |
-| DELETE | /api/v1/institutions/{institution}/terms/{term}/periods/{period} | StudyTermPeriodController@destroy | Xóa term period |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/v1/admin/assessments | Danh sách assessments liên institution (system admin) |
+| GET | /api/v1/admin/institutions | Institution được quyền xem; admin route yêu cầu system admin |
+| POST | /api/v1/admin/institutions | Tạo institution |
+| GET | /api/v1/admin/institutions/{institution} | Đọc institution |
+| PUT / PATCH | /api/v1/admin/institutions/{institution} | Cập nhật institution |
+| DELETE | /api/v1/admin/institutions/{institution} | Xóa institution |
+| GET | /api/v1/admin/offerings | Danh sách offerings liên institution (system admin) |
+| GET | /api/v1/admin/subjects | Danh sách subjects liên institution (system admin) |
+| GET | /api/v1/admin/terms | Danh sách terms liên institution (system admin) |
+| GET | /api/v1/health | Public database/schema readiness check |
+| GET | /api/v1/institution-directory | Directory institution cho onboarding/request role |
+| GET | /api/v1/institutions | Institution được quyền xem; admin route yêu cầu system admin |
+| GET | /api/v1/institutions/{institution} | Đọc institution |
+| PUT / PATCH | /api/v1/institutions/{institution} | Cập nhật institution |
+| GET | /api/v1/institutions/{institution}/logo | Đọc institution logo |
+| POST | /api/v1/institutions/{institution}/logo | Upload institution logo với settings.update |
+| DELETE | /api/v1/institutions/{institution}/logo | Xóa institution logo với settings.update |
+| GET | /api/v1/institutions/{institution}/offerings | Danh sách offering |
+| POST | /api/v1/institutions/{institution}/offerings | Tạo offering |
+| GET | /api/v1/institutions/{institution}/offerings/{offering} | Đọc offering |
+| PUT / PATCH | /api/v1/institutions/{institution}/offerings/{offering} | Cập nhật offering |
+| DELETE | /api/v1/institutions/{institution}/offerings/{offering} | Xóa offering |
+| GET | /api/v1/institutions/{institution}/offerings/{offering}/assessments | Danh sách assessment |
+| POST | /api/v1/institutions/{institution}/offerings/{offering}/assessments | Tạo assessment |
+| GET | /api/v1/institutions/{institution}/offerings/{offering}/assessments/{assessment} | Đọc assessment |
+| PUT / PATCH | /api/v1/institutions/{institution}/offerings/{offering}/assessments/{assessment} | Cập nhật assessment |
+| DELETE | /api/v1/institutions/{institution}/offerings/{offering}/assessments/{assessment} | Xóa assessment |
+| GET | /api/v1/institutions/{institution}/subjects | Danh sách subject |
+| POST | /api/v1/institutions/{institution}/subjects | Tạo subject |
+| GET | /api/v1/institutions/{institution}/subjects/{subject} | Đọc subject |
+| PUT / PATCH | /api/v1/institutions/{institution}/subjects/{subject} | Cập nhật subject |
+| DELETE | /api/v1/institutions/{institution}/subjects/{subject} | Xóa subject |
+| GET | /api/v1/institutions/{institution}/terms | Danh sách study term |
+| POST | /api/v1/institutions/{institution}/terms | Tạo study term |
+| GET | /api/v1/institutions/{institution}/terms/{term} | Đọc study term |
+| PUT / PATCH | /api/v1/institutions/{institution}/terms/{term} | Cập nhật study term |
+| DELETE | /api/v1/institutions/{institution}/terms/{term} | Xóa study term |
+| GET | /api/v1/institutions/{institution}/terms/{term}/periods | Danh sách term period |
+| POST | /api/v1/institutions/{institution}/terms/{term}/periods | Tạo term period |
+| GET | /api/v1/institutions/{institution}/terms/{term}/periods/{period} | Đọc term period |
+| PUT / PATCH | /api/v1/institutions/{institution}/terms/{term}/periods/{period} | Cập nhật term period |
+| DELETE | /api/v1/institutions/{institution}/terms/{term}/periods/{period} | Xóa term period |
 
 ### Roles, assignments, requests và codes
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| POST | /api/v1/institutions/{institution}/join | RoleController@join | Auto-grant role bằng email đã verify |
-| GET | /api/v1/institutions/{institution}/members | AssignmentController@members | Members trong institution hoặc offering cụ thể |
-| GET | /api/v1/institutions/{institution}/requestable-offerings | RequestableOfferingController | Danh mục offering giới hạn field cho thành viên xin scope; cần institution.view |
-| GET | /api/v1/institutions/{institution}/requestable-roles | RoleController@requestable | Roles user được phép gửi request |
-| GET | /api/v1/institutions/{institution}/role-assignments | AssignmentController@index | Role assignments; offeringId giới hạn scope và response |
-| POST | /api/v1/institutions/{institution}/role-assignments | AssignmentController@store | Grant role và optional offering scopes |
-| DELETE | /api/v1/institutions/{institution}/role-assignments/{assignment} | AssignmentController@destroy | Soft revoke role identity và mọi scope |
-| POST | /api/v1/institutions/{institution}/role-assignments/{assignment}/scopes | AssignmentController@storeScope | Grant offering scope cho active offering role |
-| DELETE | /api/v1/institutions/{institution}/role-assignments/{assignment}/scopes/{scope} | AssignmentController@destroyScope | Soft revoke một offering scope |
-| GET | /api/v1/institutions/{institution}/role-requests | AccessRequestController@roles | Request role trong institution để reviewer xử lý |
-| POST | /api/v1/institutions/{institution}/role-requests | AccessRequestController@storeRole | Tạo role request theo eligibility policy |
-| PATCH | /api/v1/institutions/{institution}/role-requests/{application} | AccessRequestController@reviewRole | Approve/reject role request một lần |
-| GET | /api/v1/institutions/{institution}/roles | RoleController@index | Danh sách role |
-| POST | /api/v1/institutions/{institution}/roles | RoleController@store | Tạo role |
-| GET | /api/v1/institutions/{institution}/roles/{role} | RoleController@show | Đọc role |
-| PUT / PATCH | /api/v1/institutions/{institution}/roles/{role} | RoleController@update | Cập nhật role |
-| DELETE | /api/v1/institutions/{institution}/roles/{role} | RoleController@destroy | Xóa role |
-| GET | /api/v1/institutions/{institution}/scope-codes | ScopeCodeController@index | Scope-code metadata trong scope được xem |
-| POST | /api/v1/institutions/{institution}/scope-codes | ScopeCodeController@store | Sinh code một lần, chỉ trả secret lúc tạo |
-| DELETE | /api/v1/institutions/{institution}/scope-codes/{code} | ScopeCodeController@destroy | Thu hồi code chưa dùng |
-| GET | /api/v1/institutions/{institution}/scope-requests | AccessRequestController@scopes | Scope requests trong các offering được review |
-| POST | /api/v1/institutions/{institution}/scope-requests | AccessRequestController@storeScope | Xin scope cho own active offering role |
-| PATCH | /api/v1/institutions/{institution}/scope-requests/{application} | AccessRequestController@reviewScope | Approve/reject scope request một lần |
-| GET | /api/v1/me/role-assignments | AssignmentController@mine | Role assignments/scopes của chính user |
-| GET | /api/v1/me/role-requests | AccessRequestController@myRoles | Lịch sử request role của chính user |
-| GET | /api/v1/me/scope-requests | AccessRequestController@myScopes | Lịch sử scope request của chính user |
-| POST | /api/v1/scope-codes/redeem | ScopeCodeController@redeem | Redeem code vào role assignment chính user |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| POST | /api/v1/institutions/{institution}/join | Auto-grant role bằng email đã verify |
+| GET | /api/v1/institutions/{institution}/members | Members trong institution hoặc offering cụ thể |
+| GET | /api/v1/institutions/{institution}/requestable-offerings | Danh mục offering giới hạn field cho thành viên xin scope; cần institution.view |
+| GET | /api/v1/institutions/{institution}/requestable-roles | Roles user được phép gửi request |
+| GET | /api/v1/institutions/{institution}/role-assignments | Role assignments; offeringId giới hạn scope và response |
+| POST | /api/v1/institutions/{institution}/role-assignments | Grant role và optional offering scopes |
+| DELETE | /api/v1/institutions/{institution}/role-assignments/{assignment} | Soft revoke role identity và mọi scope |
+| POST | /api/v1/institutions/{institution}/role-assignments/{assignment}/scopes | Grant offering scope cho active offering role |
+| DELETE | /api/v1/institutions/{institution}/role-assignments/{assignment}/scopes/{scope} | Soft revoke một offering scope |
+| GET | /api/v1/institutions/{institution}/role-requests | Request role trong institution để reviewer xử lý |
+| POST | /api/v1/institutions/{institution}/role-requests | Tạo role request theo eligibility policy |
+| PATCH | /api/v1/institutions/{institution}/role-requests/{application} | Approve/reject role request một lần |
+| GET | /api/v1/institutions/{institution}/roles | Danh sách role |
+| POST | /api/v1/institutions/{institution}/roles | Tạo role |
+| GET | /api/v1/institutions/{institution}/roles/{role} | Đọc role |
+| PUT / PATCH | /api/v1/institutions/{institution}/roles/{role} | Cập nhật role |
+| DELETE | /api/v1/institutions/{institution}/roles/{role} | Xóa role |
+| GET | /api/v1/institutions/{institution}/scope-codes | Scope-code metadata trong scope được xem |
+| POST | /api/v1/institutions/{institution}/scope-codes | Sinh code một lần, chỉ trả secret lúc tạo |
+| DELETE | /api/v1/institutions/{institution}/scope-codes/{code} | Thu hồi code chưa dùng |
+| GET | /api/v1/institutions/{institution}/scope-requests | Scope requests trong các offering được review |
+| POST | /api/v1/institutions/{institution}/scope-requests | Xin scope cho own active offering role |
+| PATCH | /api/v1/institutions/{institution}/scope-requests/{application} | Approve/reject scope request một lần |
+| GET | /api/v1/me/role-assignments | Role assignments/scopes của chính user |
+| GET | /api/v1/me/role-requests | Lịch sử request role của chính user |
+| GET | /api/v1/me/scope-requests | Lịch sử scope request của chính user |
+| POST | /api/v1/scope-codes/redeem | Redeem code vào role assignment chính user |
 
 ### Student learning, groups và attempts
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/v1/me/assessments/{assessment} | LearningController@assessment | Published assessment cùng allowed tools |
-| GET | /api/v1/me/assessments/{assessment}/groups | GroupController@index | Group của user hoặc mọi group nếu assessment manager |
-| POST | /api/v1/me/assessments/{assessment}/groups | GroupController@store | Tạo group với thành viên có quyền assessment |
-| GET | /api/v1/me/assessments/{assessment}/groups/{group} | GroupController@show | Đọc group trong đúng assessment |
-| PUT / PATCH | /api/v1/me/assessments/{assessment}/groups/{group} | GroupController@update | Sửa group trước attempt đầu tiên |
-| DELETE | /api/v1/me/assessments/{assessment}/groups/{group} | GroupController@destroy | Xóa group trước attempt đầu tiên |
-| GET | /api/v1/me/attempts | AttemptController@index | Các attempt own/group cho assessmentId |
-| POST | /api/v1/me/attempts | AttemptController@store | Bắt đầu attempt và tạo assignment workspace |
-| GET | /api/v1/me/attempts/{attempt} | AttemptController@show | Own/group attempt, assessment, official result và own replay sessions theo quyền |
-| POST | /api/v1/me/attempts/{attempt}/submit | AttemptController@submit | Nộp bài và đóng mọi work session |
-| GET | /api/v1/me/offerings | LearningController@index | Offerings user có quyền xem |
-| GET | /api/v1/me/offerings/{offering} | LearningController@show | Offering và published assessments |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/v1/me/assessments/{assessment} | Published assessment cùng allowed tools |
+| GET | /api/v1/me/assessments/{assessment}/groups | Group của user hoặc mọi group nếu assessment manager |
+| POST | /api/v1/me/assessments/{assessment}/groups | Tạo group với thành viên có quyền assessment |
+| GET | /api/v1/me/assessments/{assessment}/groups/{group} | Đọc group trong đúng assessment |
+| PUT / PATCH | /api/v1/me/assessments/{assessment}/groups/{group} | Sửa group trước attempt đầu tiên |
+| DELETE | /api/v1/me/assessments/{assessment}/groups/{group} | Xóa group trước attempt đầu tiên |
+| GET | /api/v1/me/attempts | Các attempt own/group cho assessmentId |
+| POST | /api/v1/me/attempts | Bắt đầu attempt và tạo assignment workspace |
+| GET | /api/v1/me/attempts/{attempt} | Own/group attempt, assessment, official result và own replay sessions theo quyền |
+| POST | /api/v1/me/attempts/{attempt}/submit | Nộp bài và đóng mọi work session |
+| GET | /api/v1/me/offerings | Offerings user có quyền xem |
+| GET | /api/v1/me/offerings/{offering} | Offering và published assessments |
 
 ### Marking và official result
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/v1/institutions/{institution}/attempts/{attempt} | MarkingController@show | Attempt, marks, flags và recorded replay sessions |
-| POST | /api/v1/institutions/{institution}/attempts/{attempt}/marks | MarkingController@store | Tạo hoặc tiếp tục own draft mark |
-| PATCH | /api/v1/institutions/{institution}/attempts/{attempt}/marks/{mark} | MarkingController@update | Sửa own draft score/outOf/feedback |
-| POST | /api/v1/institutions/{institution}/attempts/{attempt}/marks/{mark}/submit | MarkingController@submit | Submit draft, supersede revision trước |
-| PUT | /api/v1/institutions/{institution}/attempts/{attempt}/result | MarkingController@finalise | Chọn submitted mark làm official result |
-| DELETE | /api/v1/institutions/{institution}/attempts/{attempt}/result | MarkingController@clearResult | Gỡ official result, giữ mark history |
-| GET | /api/v1/institutions/{institution}/marking | MarkingController@index | Overview terms/subjects/students/attempts cho marker |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/v1/institutions/{institution}/attempts/{attempt} | Attempt, marks, flags và recorded replay sessions |
+| POST | /api/v1/institutions/{institution}/attempts/{attempt}/marks | Tạo hoặc tiếp tục own draft mark |
+| PATCH | /api/v1/institutions/{institution}/attempts/{attempt}/marks/{mark} | Sửa own draft score/outOf/feedback |
+| POST | /api/v1/institutions/{institution}/attempts/{attempt}/marks/{mark}/submit | Submit draft, supersede revision trước |
+| PUT | /api/v1/institutions/{institution}/attempts/{attempt}/result | Chọn submitted mark làm official result |
+| DELETE | /api/v1/institutions/{institution}/attempts/{attempt}/result | Gỡ official result, giữ mark history |
+| GET | /api/v1/institutions/{institution}/marking | Overview terms/subjects/students/attempts cho marker |
 
 ### Calendar và plans
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/v1/me/assessment-plans | CalendarController@plans | Own plans cho published accessible assessments |
-| PUT | /api/v1/me/assessment-plans/{assessment} | CalendarController@plan | Upsert date-only assessment plan |
-| DELETE | /api/v1/me/assessment-plans/{assessment} | CalendarController@deletePlan | Xóa own assessment plan |
-| GET | /api/v1/me/calendar | CalendarController@index | Calendar aggregate theo quyền hiện tại |
-| GET | /api/v1/me/calendar-events | CalendarController@events | Own private events, optional from/to |
-| POST | /api/v1/me/calendar-events | CalendarController@store | Tạo private calendar event |
-| PUT / PATCH | /api/v1/me/calendar-events/{event} | CalendarController@update | Sửa private calendar event |
-| DELETE | /api/v1/me/calendar-events/{event} | CalendarController@destroy | Xóa private calendar event |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/v1/me/assessment-plans | Own plans cho published accessible assessments |
+| PUT | /api/v1/me/assessment-plans/{assessment} | Upsert date-only assessment plan |
+| DELETE | /api/v1/me/assessment-plans/{assessment} | Xóa own assessment plan |
+| GET | /api/v1/me/calendar | Calendar aggregate theo quyền hiện tại |
+| GET | /api/v1/me/calendar-events | Own private events, optional from/to |
+| POST | /api/v1/me/calendar-events | Tạo private calendar event |
+| PUT / PATCH | /api/v1/me/calendar-events/{event} | Sửa private calendar event |
+| DELETE | /api/v1/me/calendar-events/{event} | Xóa private calendar event |
 
 ### Workspace và documents
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/v1/workspaces | WorkspaceController@index | Own personal/assignment workspaces |
-| POST | /api/v1/workspaces | WorkspaceController@store | Tạo personal workspace |
-| GET | /api/v1/workspaces/{workspace} | WorkspaceController@show | Workspace, folder breadcrumbs, documents và tools |
-| PUT / PATCH | /api/v1/workspaces/{workspace} | WorkspaceController@update | Rename own personal workspace |
-| DELETE | /api/v1/workspaces/{workspace} | WorkspaceController@destroy | Xóa own personal workspace |
-| GET | /api/v1/workspaces/{workspace}/documents | WorkspaceController@indexDocuments | Document metadata list với cursor |
-| POST | /api/v1/workspaces/{workspace}/documents | WorkspaceController@storeDocument | Tạo file/folder hoặc upload bytes |
-| DELETE | /api/v1/workspaces/{workspace}/documents | WorkspaceController@destroyDocuments | Bulk delete entries trong workspace |
-| GET | /api/v1/workspaces/{workspace}/documents/{document} | WorkspaceController@showDocument | Đọc file bytes + ETag |
-| PATCH | /api/v1/workspaces/{workspace}/documents/{document} | WorkspaceController@updateDocument | Rename/move entry trong cùng workspace |
-| DELETE | /api/v1/workspaces/{workspace}/documents/{document} | WorkspaceController@destroyDocument | Xóa entry và descendants |
-| GET | /api/v1/workspaces/{workspace}/documents/{document}/content | WorkspaceController@showDocument | Đọc file bytes + ETag |
-| PUT | /api/v1/workspaces/{workspace}/documents/{document}/content | WorkspaceController@updateContent | Overwrite raw bytes với If-Match |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/v1/workspaces | Own personal/assignment workspaces |
+| POST | /api/v1/workspaces | Tạo personal workspace |
+| GET | /api/v1/workspaces/{workspace} | Workspace, folder breadcrumbs, documents và tools |
+| PUT / PATCH | /api/v1/workspaces/{workspace} | Rename own personal workspace |
+| DELETE | /api/v1/workspaces/{workspace} | Xóa own personal workspace |
+| GET | /api/v1/workspaces/{workspace}/documents | Document metadata list với cursor |
+| POST | /api/v1/workspaces/{workspace}/documents | Tạo file/folder hoặc upload bytes |
+| DELETE | /api/v1/workspaces/{workspace}/documents | Bulk delete entries trong workspace |
+| GET | /api/v1/workspaces/{workspace}/documents/{document} | Đọc file bytes + ETag |
+| PATCH | /api/v1/workspaces/{workspace}/documents/{document} | Rename/move entry trong cùng workspace |
+| DELETE | /api/v1/workspaces/{workspace}/documents/{document} | Xóa entry và descendants |
+| GET | /api/v1/workspaces/{workspace}/documents/{document}/content | Đọc file bytes + ETag |
+| PUT | /api/v1/workspaces/{workspace}/documents/{document}/content | Overwrite raw bytes với If-Match |
 
 ### Tool catalog và version administration
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/v1/admin/tools | ToolController@index | Catalog active tools; admin route chỉ system admin |
-| POST | /api/v1/admin/tools | ToolController@store | Tạo tool và optional ZIP version |
-| GET | /api/v1/admin/tools/{tool} | ToolController@show | Đọc tool; admin có version history |
-| PUT / PATCH | /api/v1/admin/tools/{tool} | ToolController@update | Sửa metadata, giữ immutable code |
-| DELETE | /api/v1/admin/tools/{tool} | ToolController@destroy | Xóa tool chưa có version/assessment references |
-| GET | /api/v1/admin/tools/{tool}/versions | ToolController@versions | Danh sách immutable versions (system admin) |
-| POST | /api/v1/admin/tools/{tool}/versions | ToolController@upload | Upload ZIP thành immutable version |
-| POST | /api/v1/admin/tools/{tool}/versions/{version}/activate | ToolController@activate | Chọn active version của đúng tool |
-| GET | /api/v1/admin/tools/{tool}/versions/{version}/download | ToolController@download | Download ZIP archive (system admin) |
-| GET | /api/v1/tools | ToolController@index | Catalog active tools; admin route chỉ system admin |
-| GET | /api/v1/tools/{tool} | ToolController@show | Đọc tool; admin có version history |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/v1/admin/tools | Catalog active tools; admin route chỉ system admin |
+| POST | /api/v1/admin/tools | Tạo tool và optional ZIP version |
+| GET | /api/v1/admin/tools/{tool} | Đọc tool; admin có version history |
+| PUT / PATCH | /api/v1/admin/tools/{tool} | Sửa metadata, giữ immutable code |
+| DELETE | /api/v1/admin/tools/{tool} | Xóa tool chưa có version/assessment references |
+| GET | /api/v1/admin/tools/{tool}/versions | Danh sách immutable versions (system admin) |
+| POST | /api/v1/admin/tools/{tool}/versions | Upload ZIP thành immutable version |
+| POST | /api/v1/admin/tools/{tool}/versions/{version}/activate | Chọn active version của đúng tool |
+| GET | /api/v1/admin/tools/{tool}/versions/{version}/download | Download ZIP archive (system admin) |
+| GET | /api/v1/tools | Catalog active tools; admin route chỉ system admin |
+| GET | /api/v1/tools/{tool} | Đọc tool; admin có version history |
 
 ### Tool runtime protocol
 
-| Method | Path | Controller | Chức năng |
-| --- | --- | --- | --- |
-| GET | /api/tool/v1/context | ToolRuntimeController@context | Context user/role/tool/workspace/assessment hiện tại |
-| GET | /api/tool/v1/documents | ToolRuntimeController@documents | Folder document metadata và nextCursor |
-| POST | /api/tool/v1/documents | ToolRuntimeController@storeDocument | Tạo file/folder qua files:write |
-| GET | /api/tool/v1/documents/{documentId} | ToolRuntimeController@showDocument | Metadata một document trong authorized workspace |
-| PATCH | /api/tool/v1/documents/{documentId} | ToolRuntimeController@updateDocument | Rename/move document qua files:write |
-| DELETE | /api/tool/v1/documents/{documentId} | ToolRuntimeController@deleteDocument | Xóa document qua files:write |
-| GET | /api/tool/v1/documents/{documentId}/content | ToolRuntimeController@content | Đọc document bytes + ETag |
-| PUT | /api/tool/v1/documents/{documentId}/content | ToolRuntimeController@overwrite | Overwrite raw bytes với If-Match |
-| POST | /api/tool/v1/events | ToolRuntimeController@append | Append idempotent contiguous event batch |
-| GET | /api/tool/v1/events/checkpoint | ToolRuntimeController@checkpoint | Checkpoint sequence của work session |
-| GET | /api/tool/v1/replay/sessions | ToolRuntimeController@replaySessions | Cursor list recorded sessions của cùng workspace/tool |
-| GET | /api/tool/v1/replay/sessions/{sessionId}/events | ToolRuntimeController@replayEvents | Cursor sequence list replay event batches |
-| POST | /api/tool/v1/runtime-auth | ToolRuntimeController@runtimeAuth | Đặt scoped asset cookie trên tool origin |
-| PATCH | /api/tool/v1/session | ToolRuntimeController@close | Đóng owner runtime/work session |
-| POST | /api/tool/v1/sessions | ToolRuntimeController@launch | Launch WORK/PERSONAL/REPLAY từ platform auth |
-| POST | /api/tool/v1/token | ToolRuntimeController@token | Gia hạn runtime JWT còn hợp lệ |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /api/tool/v1/context | Context user/role/tool/workspace/assessment hiện tại |
+| GET | /api/tool/v1/documents | Folder document metadata và nextCursor |
+| POST | /api/tool/v1/documents | Tạo file/folder qua files:write |
+| GET | /api/tool/v1/documents/{documentId} | Metadata một document trong authorized workspace |
+| PATCH | /api/tool/v1/documents/{documentId} | Rename/move document qua files:write |
+| DELETE | /api/tool/v1/documents/{documentId} | Xóa document qua files:write |
+| GET | /api/tool/v1/documents/{documentId}/content | Đọc document bytes + ETag |
+| PUT | /api/tool/v1/documents/{documentId}/content | Overwrite raw bytes với If-Match |
+| POST | /api/tool/v1/events | Append idempotent contiguous event batch |
+| GET | /api/tool/v1/events/checkpoint | Checkpoint sequence của work session |
+| GET | /api/tool/v1/replay/sessions | Cursor list recorded sessions của cùng workspace/tool |
+| GET | /api/tool/v1/replay/sessions/{sessionId}/events | Cursor sequence list replay event batches |
+| POST | /api/tool/v1/runtime-auth | Đặt scoped asset cookie trên tool origin |
+| PATCH | /api/tool/v1/session | Đóng owner runtime/work session |
+| POST | /api/tool/v1/sessions | Launch WORK/PERSONAL/REPLAY từ platform auth |
+| POST | /api/tool/v1/token | Gia hạn runtime JWT còn hợp lệ |
 
 ### Supporting routes ngoài prefix API
 
-| Method | Path | Controller / handler | Chức năng |
-| --- | --- | --- | --- |
-| GET | /sanctum/csrf-cookie | Sanctum CsrfCookieController | Bootstrap XSRF/session cookie trước browser mutation |
-| GET | /up | Laravel health route | App liveness, không thay cho database readiness |
-| GET | /tool-runtime/bootstrap | ToolAssetController@bootstrap | Trusted launcher; chỉ trên hostname tool |
-| GET | /tools/{toolCode}/{version}/{assetPath?} | ToolAssetController@show | Protected immutable package assets; version-bound runtime cookie/bearer |
+| Method | Path | Chức năng |
+| --- | --- | --- |
+| GET | /sanctum/csrf-cookie | Bootstrap XSRF/session cookie trước browser mutation |
+| GET | /up | App liveness, không thay cho database readiness |
+| GET | /tool-runtime/bootstrap | Trusted launcher; chỉ trên hostname tool |
+| GET | /tools/{toolCode}/{version}/{assetPath?} | Protected immutable package assets; version-bound runtime cookie/bearer |
 
-Khi route thay đổi, kiểm tra lại bằng docker compose -f server/compose.yaml exec -T api php artisan route:list --path=api --json. Bảng trên là snapshot của code trong repository; permission catalog đầy đủ lấy bằng GET /api/v1/permissions.
+Khi route thay đổi, kiểm tra lại bằng docker compose -f server/compose.yaml exec -T api dotnet Lernumi.Api.dll routes. Bảng trên là snapshot của code trong repository; permission catalog đầy đủ lấy bằng GET /api/v1/permissions.

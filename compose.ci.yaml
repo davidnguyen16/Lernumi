@@ -15,8 +15,6 @@ services:
 
   api:
     build: ./server
-    user: "1000:1000"
-    working_dir: /var/www/html
     environment:
       APP_ENV: testing
       APP_KEY: "base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
@@ -27,39 +25,22 @@ services:
       SANCTUM_STATEFUL_DOMAINS: localhost:3001,localhost:8000
       TOOL_RUNTIME_ORIGIN: http://127.0.0.1:8000
 
-      DB_CONNECTION: pgsql
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_DATABASE: lernumi_testing
       DB_USERNAME: lernumi
       DB_PASSWORD: lernumi_dev
 
-      COMPOSER_HOME: /tmp/composer
-      SESSION_DRIVER: database
       SESSION_SECURE_COOKIE: "false"
-      CACHE_STORE: array
-      QUEUE_CONNECTION: sync
       MAIL_MAILER: array
       BCRYPT_ROUNDS: "4"
     volumes:
-      - ./server:/var/www/html
-      - ./reports:/reports
+      - app_storage:/app/storage/app
     depends_on:
       postgres:
         condition: service_healthy
-    command:
-      - php
-      - artisan
-      - serve
-      - --host=0.0.0.0
-      - --port=8000
-      - --no-reload
     healthcheck:
-      test:
-        - CMD
-        - php
-        - -r
-        - "exit(@file_get_contents('http://localhost:8000/api/v1/health') === false ? 1 : 0);"
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health"]
       interval: 3s
       timeout: 5s
       retries: 30
@@ -94,3 +75,4 @@ services:
 
 volumes:
   postgres_data:
+  app_storage:

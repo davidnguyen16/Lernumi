@@ -22,13 +22,13 @@ services:
   api:
     build:
       context: .
-    working_dir: /var/www/html
     restart: unless-stopped
+    user: "${LERNUMI_LOCAL_UID:-0}:${LERNUMI_LOCAL_GID:-0}"
+    env_file: .env
     environment:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_URL: http://localhost:8000
-      DB_CONNECTION: pgsql
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_DATABASE: lernumi
@@ -37,20 +37,16 @@ services:
     ports:
       - "127.0.0.1:${LERNUMI_API_PORT:-8000}:8000"
     volumes:
-      - .:/var/www/html
-      - api_vendor:/var/www/html/vendor
+      - ./storage/app:/app/storage/app
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost:8000/api/v1/health') === false ? 1 : 0);"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health"]
       interval: 20s
       timeout: 10s
       retries: 5
       start_period: 30s
-    # Keep Compose's database environment in Laravel's PHP server subprocess.
-    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--no-reload"]
 
 volumes:
   postgres_data:
-  api_vendor:

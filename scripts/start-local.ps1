@@ -20,7 +20,8 @@ function Invoke-Docker {
 
 Push-Location $projectRoot
 try {
-    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'server/.env') -PathType Leaf)) {
+    $lernumiEnvPath = Join-Path $projectRoot 'server/.env'
+    if (-not (Test-Path -LiteralPath $lernumiEnvPath -PathType Leaf)) {
         throw 'Create and configure server/.env locally before starting Lernumi. Environment files and templates are not stored in Git.'
     }
     if ($Client -and -not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
@@ -30,23 +31,35 @@ try {
         throw 'Install Docker Desktop and start its Linux engine first.'
     }
     Invoke-Docker -DockerArguments @('info', '--format', '{{.ServerVersion}}')
+
+    $lernumiEnvironment = [IO.File]::ReadAllText($lernumiEnvPath)
+    $lernumiKeyMatch = [Regex]::Match($lernumiEnvironment, '(?m)^[ \t]*APP_KEY[ \t]*=([^\r\n]*)')
+    $lernumiCurrentKey = ($lernumiKeyMatch.Groups[1].Value -replace '#.*$', '').Trim().Trim('"', "'")
+    if ([string]::IsNullOrWhiteSpace($lernumiCurrentKey)) {
+        $lernumiBytes = New-Object byte[] 32
+        $lernumiRandom = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $lernumiRandom.GetBytes($lernumiBytes) }
+        finally { $lernumiRandom.Dispose() }
+        $lernumiKeyLine = 'APP_KEY=base64:' + [Convert]::ToBase64String($lernumiBytes)
+        if ($lernumiKeyMatch.Success) {
+            $lernumiEnvironment = $lernumiEnvironment.Remove($lernumiKeyMatch.Index, $lernumiKeyMatch.Length).Insert($lernumiKeyMatch.Index, $lernumiKeyLine)
+        } else {
+            $lernumiEnvironment = $lernumiEnvironment.TrimEnd() + [Environment]::NewLine + $lernumiKeyLine + [Environment]::NewLine
+        }
+        [IO.File]::WriteAllText($lernumiEnvPath, $lernumiEnvironment)
+    }
+
     if (-not $SkipBuild) {
         Invoke-Docker -DockerArguments ($backendComposeArguments + @('build', 'api'))
     }
 
     Invoke-Docker -DockerArguments ($backendComposeArguments + @('up', '-d', '--wait', '--wait-timeout', '120', 'postgres'))
-    Invoke-Docker -DockerArguments ($backendComposeArguments + @('run', '--rm', '--no-deps', 'api', 'composer', 'run', 'setup'))
-    Invoke-Docker -DockerArguments ($backendComposeArguments + @('run', '--rm', '--no-deps', 'api', 'php', 'artisan', 'config:clear'))
-    Invoke-Docker -DockerArguments ($backendComposeArguments + @('run', '--rm', '--no-deps', 'api', 'php', 'artisan', 'route:clear'))
-    Invoke-Docker -DockerArguments ($backendComposeArguments + @('run', '--rm', '--no-deps', 'api', 'php', 'artisan', 'migrate', '--seed', '--no-interaction'))
+    Invoke-Docker -DockerArguments ($backendComposeArguments + @('run', '--rm', '--no-deps', 'api', 'migrate', '--seed'))
     Invoke-Docker -DockerArguments ($backendComposeArguments + @('exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'lernumi', '-d', 'postgres', '-f', '/docker-entrypoint-initdb.d/10-testing.sql'))
     Invoke-Docker -DockerArguments ($backendComposeArguments + @('up', '-d', '--wait', '--wait-timeout', '120'))
 
-    if ($Smoke) {
-        Invoke-Docker -DockerArguments ($backendComposeArguments + @('exec', '-T', 'api', 'php', 'scripts/smoke-local.php'))
-    }
-    if ($Test) {
-        Invoke-Docker -DockerArguments ($backendComposeArguments + @('exec', '-T', 'api', 'composer', 'test'))
+    if ($Smoke -or $Test) {
+        Invoke-Docker -DockerArguments ($backendComposeArguments + @('exec', '-T', 'api', 'dotnet', 'Lernumi.Api.dll', 'smoke'))
     }
 
     $apiBinding = & docker @backendComposeArguments port api 8000

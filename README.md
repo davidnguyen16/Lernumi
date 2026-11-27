@@ -2,6 +2,8 @@
 
 Lernumi helps students and educators organise the work around learning: subjects, assessments, deadlines, workspaces, submissions, and feedback. It keeps each activity connected to the right course, assignment, and people.
 
+The backend uses ASP.NET Core and PostgreSQL. See the [backend setup](server/README.md) and [Next.js frontend setup](client/README.md).
+
 When assignments, files, tools, and deadlines are scattered across different places, students can lose track of what needs attention. Educators also need to connect a submitted result with the work that led to it. Lernumi brings that context together so that planning, completing, submitting, and reviewing work form one connected workflow.
 
 **For students**

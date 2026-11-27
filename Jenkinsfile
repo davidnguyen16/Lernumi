@@ -38,8 +38,6 @@ pipeline {
                     docker compose build api e2e
                     docker compose up -d --wait postgres
 
-                    docker compose run --rm -T api composer install --prefer-dist --no-interaction
-                    docker compose run --rm -T api composer check-platform-reqs
                 '''
             }
         }
@@ -49,20 +47,9 @@ pipeline {
                 sh '''
                     set -eu
 
-                    docker compose run --rm -T api sh -ec 'find app bootstrap config database routes tests -name "*.php" -print0 | xargs -0 -r -n1 php -l'
-
-                    docker compose run --rm -T api php vendor/bin/phpunit --colors=never --log-junit /reports/phpunit.xml
-                '''
-            }
-        }
-
-        stage('Start API for browser tests') {
-            steps {
-                sh '''
-                    set -eu
-
-                    docker compose run --rm -T api php artisan migrate:fresh --seed --force
+                    docker compose run --rm -T api migrate --seed
                     docker compose up -d --wait api
+                    docker compose exec -T api dotnet Lernumi.Api.dll smoke
                 '''
             }
         }

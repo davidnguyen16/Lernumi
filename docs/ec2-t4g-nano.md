@@ -2,7 +2,7 @@
 
 Bạn tự tạo EC2, viết Dockerfile/Compose production, Jenkinsfile và chạy deploy. Tài liệu này hướng dẫn các quyết định và bước kiểm tra; chưa có tài nguyên AWS nào được tạo hoặc cấu hình production nào được áp dụng.
 
-Mục tiêu là **backend Laravel + PostgreSQL cho demo ít tải**. Nano có thể là điểm thử ban đầu, nhưng 0.5 GiB RAM rất chật khi ghép OS, Docker, PHP và PostgreSQL. Chưa có benchmark Lernumi trên t4g.nano để cam kết số người dùng, thời gian đáp ứng hay upload tối đa.
+Mục tiêu là **backend ASP.NET Core + PostgreSQL cho demo ít tải**. Nano có thể là điểm thử ban đầu, nhưng 0.5 GiB RAM rất chật khi ghép OS, Docker, ASP.NET Core và PostgreSQL. Chưa có benchmark Lernumi trên t4g.nano để cam kết số người dùng, thời gian đáp ứng hay upload tối đa.
 
 ## 1. Phần cứng và kiến trúc
 
@@ -16,7 +16,7 @@ Mục tiêu là **backend Laravel + PostgreSQL cho demo ít tải**. Nano có th
 
 Thông số được kiểm tra từ [AWS T4g](https://aws.amazon.com/ec2/instance-types/t4/) và [bảng CPU credits](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-credits-baseline-concepts.html#burstable-performance-instances-credits-table).
 
-Chọn Ubuntu LTS **ARM64**, image container **`linux/arm64`**. Instance chạy PostgreSQL 17, một pool PHP-FPM nhỏ và Nginx/reverse proxy TLS. Jenkins controller/agent build, Composer install, PHPUnit và build frontend/tool chạy trên máy khác. Next SSR cũng cần host khác; không giả định frontend Next hiện tại có thể tự đổi thành static export. Jenkins công bố khuyến nghị 4 GB+ RAM cho nhóm nhỏ, nên không ghép Jenkins vào ngân sách RAM nano. [Jenkins requirements](https://www.jenkins.io/doc/book/installing/linux/#prerequisites).
+Chọn Ubuntu LTS **ARM64**, image container **`linux/arm64`**. Instance chạy PostgreSQL 17, API ASP.NET Core và Nginx/reverse proxy TLS. Jenkins controller/agent build, build .NET, HTTP smoke và build frontend/tool chạy trên máy khác. Next SSR cũng cần host khác; không giả định frontend Next hiện tại có thể tự đổi thành static export. Jenkins công bố khuyến nghị 4 GB+ RAM cho nhóm nhỏ, nên không ghép Jenkins vào ngân sách RAM nano. [Jenkins requirements](https://www.jenkins.io/doc/book/installing/linux/#prerequisites).
 
 Giữ một EC2 ở public subnet với Internet Gateway và một public IPv4 dùng chung cho hai hostname platform/tool. PostgreSQL nằm trong mạng Docker, không publish port database. Cấu trúc tối giản này không cần ALB, NAT Gateway hay RDS; backup vẫn cần nơi lưu tách khỏi instance. Frontend đã kết nối với backend ở local nhưng chưa được triển khai cloud; khi triển khai, giữ proxy API cùng origin như [hướng dẫn tích hợp](frontend-integration.md), đồng thời để tiến trình Next SSR ở host khác hoặc chọn instance nhiều RAM hơn. Dự toán dưới đây chỉ dành cho backend + PostgreSQL trên nano, chưa gồm chi phí host frontend.
 
@@ -63,22 +63,9 @@ Bạn tự chọn Standard trong Console nếu đó là chính sách chi phí mo
 
 Các giá trị dưới đây là **đề xuất ban đầu cho một demo**, không phải cấu hình đã benchmark hay mặc định của nhà cung cấp. Bạn tự đưa chúng vào file production mình viết và đo trước khi tăng tải.
 
-### PHP-FPM/Nginx
+### ASP.NET Core và Nginx
 
-| Cấu hình | Khởi điểm |
-| --- | --- |
-| `pm` | `ondemand` |
-| `pm.max_children` | `1` |
-| `pm.process_idle_timeout` | `10s` |
-| `pm.max_requests` | `200` |
-| PHP `memory_limit` | thử `128M`, đo RSS thực tế |
-| OPcache memory | thử `32M`, theo dõi đầy cache |
-
-`ondemand` chỉ tạo child khi có request và thu hồi child idle; `pm.max_children=1` giới hạn một request PHP xử lý tại một thời điểm. Request đồng thời sẽ xếp hàng. [PHP-FPM configuration](https://www.php.net/manual/en/install.fpm.configuration.php).
-
-Đây là giới hạn bộ nhớ PHP của một request, không phải toàn bộ RAM container. Local hiện dùng `memory_limit=256M`; không sao chép nguyên cấu hình local rồi giả định vừa nano. Cần chừa RAM cho FPM master, OPcache, PostgreSQL, Nginx, Docker và OS. Bật `APP_DEBUG=false`, dùng vendor/cache production đã chuẩn bị và giới hạn log rotation.
-
-Các mức upload 20 MiB/document, 25 MiB/ZIP của API không phải cam kết nano xử lý được trong lúc có tải khác. Cần thử thực tế, đặc biệt giải nén tool, replay lớn và migration. Khi cần thực hiện tác vụ quản trị tốn RAM, bạn có thể tạm nâng instance cùng kiến trúc ARM64 rồi quay lại nano sau khi kiểm tra. Không tăng số FPM child chỉ vì thấy instance có hai vCPU.
+Đo RSS của API và PostgreSQL trên thiết bị thật, đặc biệt khi nhận tài liệu hoặc giải nén ZIP. Giới hạn Kestrel/Nginx là 32 MiB cho request, với tối đa 20 MiB cho tài liệu và 25 MiB cho ZIP tool. Giữ pool kết nối nhỏ, ví dụ `DB_MAX_POOL_SIZE=5`, khi cấu hình PostgreSQL `max_connections=10`.
 
 ### PostgreSQL 17
 
@@ -95,7 +82,7 @@ Các mức upload 20 MiB/document, 25 MiB/ZIP của API không phải cam kết 
 
 Tài liệu PostgreSQL giải thích `work_mem` có thể được dùng nhiều lần trong một query và nhiều connection; tăng connections cũng tăng tài nguyên cấp phát. Đây là lý do giảm concurrency trước khi tăng memory trên máy nhỏ. [Memory settings](https://www.postgresql.org/docs/17/runtime-config-resource.html), [connections](https://www.postgresql.org/docs/17/runtime-config-connection.html), [autovacuum](https://www.postgresql.org/docs/17/runtime-config-autovacuum.html).
 
-Giữ autovacuum hoạt động, cùng các bảo đảm ghi bền vững `fsync`, `full_page_writes`, `synchronous_commit`; xem [PostgreSQL WAL settings](https://www.postgresql.org/docs/17/runtime-config-wal.html). Dành chỗ cho connection quản trị/migration; với default ba superuser-reserved slots, `max_connections=10` không có nghĩa là mười connection ứng dụng thường. Dùng database sessions của Laravel và cache nhẹ theo ứng dụng; giai đoạn này không cần thêm Redis hoặc worker daemon nếu backend đang chạy queue `sync`.
+Giữ autovacuum hoạt động, cùng các bảo đảm ghi bền vững `fsync`, `full_page_writes`, `synchronous_commit`; xem [PostgreSQL WAL settings](https://www.postgresql.org/docs/17/runtime-config-wal.html). Dành chỗ cho connection quản trị/migration; với default ba superuser-reserved slots, `max_connections=10` không có nghĩa là mười connection ứng dụng thường. Dùng session lưu trong PostgreSQL và cache nhẹ theo ứng dụng; giai đoạn này không cần thêm Redis hoặc worker daemon.
 
 ### Swap và giới hạn container
 
@@ -105,21 +92,21 @@ Khi tự đặt memory/swap limits của Compose, chừa phần cho OS và Docke
 
 ## 5. Các bước bạn tự làm
 
-Trước hết chạy backend theo [README local](../server/README.md). Mặc định API chính là `http://localhost:8000`, `/api/v1/health` kiểm tra database. `http://127.0.0.1:8000` được dành cho hostname runtime tool trong cấu hình local; gọi auth/API nghiệp vụ ở hostname này có thể nhận `404` do ranh giới runtime. Nếu đổi port public, đồng bộ URL browser, `APP_URL`, `FRONTEND_URL`, `TOOL_RUNTIME_ORIGIN`, CORS và Sanctum với port/hostname thực tế; port nội bộ Docker có thể vẫn là 8000.
+Trước hết chạy backend theo [README local](../server/README.md). Mặc định API chính là `http://localhost:8000`, `/api/v1/health` kiểm tra database. `http://127.0.0.1:8000` được dành cho hostname runtime tool trong cấu hình local; gọi auth/API nghiệp vụ ở hostname này có thể nhận `404` do ranh giới runtime. Nếu đổi port public, đồng bộ URL browser, `APP_URL`, `FRONTEND_URL`, `TOOL_RUNTIME_ORIGIN`, CORS và stateful domains với port/hostname thực tế; port nội bộ Docker có thể vẫn là 8000.
 
-1. **Chuẩn bị ở local/build agent:** hoàn thành Dockerfile production và Compose production theo [hướng dẫn Jenkins/EC2](ec2-jenkins-guide.md). Build/test ở máy đủ RAM; tạo image `linux/arm64`, gồm source + vendor. Docker hỗ trợ chọn platform qua Buildx; nên ưu tiên ARM native nếu build cần compile nhiều. [Docker multi-platform](https://docs.docker.com/build/building/multi-platform/).
+1. **Chuẩn bị ở local/build agent.** Hoàn thành Dockerfile và Compose production theo hướng dẫn Jenkins/EC2. Build và kiểm thử image `linux/arm64` trên máy đủ RAM. Docker hỗ trợ chọn platform qua Buildx. [Hướng dẫn Jenkins/EC2](ec2-jenkins-guide.md) và [Docker multi-platform](https://docs.docker.com/build/building/multi-platform/).
 
    Ví dụ lệnh này dành cho **máy build**, sau khi bạn đã tự viết Dockerfile và cấu hình registry:
 
    ```bash
    docker buildx build --platform linux/arm64 \
-     -f server/Dockerfile.production \
+     -f server/Dockerfile \
      -t YOUR_REGISTRY/lernumi-api:YOUR_COMMIT_SHA \
      --push server
    docker buildx imagetools inspect YOUR_REGISTRY/lernumi-api:YOUR_COMMIT_SHA
    ```
 
-   Kiểm tra cả base image PHP/PostgreSQL/Nginx đã chọn hỗ trợ ARM64; không mang thư mục binary/dependency build cho amd64 sang ARM64.
+   Kiểm tra cả base image ASP.NET Core/PostgreSQL/Nginx đã chọn hỗ trợ ARM64; không mang thư mục binary/dependency build cho amd64 sang ARM64.
 
 2. **Tự launch EC2:** Ubuntu LTS ARM64, `t4g.nano`, region đã so giá, credit mode đã chọn, gp3 và security group. Mở 80/443; giới hạn SSH theo IP của bạn; PostgreSQL không có inbound public. Chưa cần ALB/NAT/RDS cho cấu hình một instance này.
 
@@ -135,20 +122,20 @@ Trước hết chạy backend theo [README local](../server/README.md). Mặc đ
 
    Kiến trúc mong đợi là `aarch64`; RAM khả dụng thực tế sẽ ít hơn số RAM quảng cáo. Cài Docker/Compose theo [Docker Ubuntu](https://docs.docker.com/engine/install/ubuntu/); Jenkins agent không được cài lên nano.
 
-4. **Chuẩn bị storage:** mount EBS và giữ tên project/volume ổn định. Persist PostgreSQL data directory và Laravel `storage/app`; kiểm tra mount trước khi khởi động để không vô tình tạo database rỗng trên thư mục khác. Chọn rõ chính sách giữ volume khi terminate và backup ngoài instance. Có thể dùng root EBS cho demo tối giản nếu bạn hiểu vòng đời của nó; volume dữ liệu tách riêng giúp thay máy dễ hơn nhưng cũng cần cộng đủ dung lượng vào giá.
+4. **Chuẩn bị storage:** mount EBS và giữ tên project/volume ổn định. Persist PostgreSQL data directory và `storage/app`; kiểm tra mount trước khi khởi động để không vô tình tạo database rỗng trên thư mục khác. Chọn rõ chính sách giữ volume khi terminate và backup ngoài instance. Có thể dùng root EBS cho demo tối giản nếu bạn hiểu vòng đời của nó; volume dữ liệu tách riêng giúp thay máy dễ hơn nhưng cũng cần cộng đủ dung lượng vào giá.
 
 5. **Tự đặt secrets/config:** tạo `APP_KEY` một lần, giữ `TOOL_TOKEN_SECRET` ổn định, database password riêng, `APP_ENV=production`, `APP_DEBUG=false`, sessions database. TLS và `SESSION_DOMAIN=null` theo hướng dẫn chung; hostname tool tách khỏi platform cookie. Không dùng credential demo cho server public.
 
-6. **Pull và migrate:** dùng Compose production bạn đã viết, image theo commit/digest. Đợi database healthy, backup theo kế hoạch rồi chạy migration một lần trong khóa deployment. Trên nano, có thể tạm dừng traffic/PHP trong lúc migration để chừa RAM. Các lệnh sau chỉ là ví dụ nếu service của bạn tên `api`, `postgres`:
+6. **Pull và migrate:** dùng Compose production bạn đã viết, image theo commit/digest. Đợi database healthy, backup theo kế hoạch rồi chạy migration một lần trong khóa deployment. Trên nano, có thể tạm dừng traffic/API trong lúc migration để chừa RAM. Các lệnh sau chỉ là ví dụ nếu service của bạn tên `api`, `postgres`:
 
    ```bash
    docker compose -p lernumi-prod -f compose.production.yaml pull
    docker compose -p lernumi-prod -f compose.production.yaml up -d postgres
-   docker compose -p lernumi-prod -f compose.production.yaml run --rm api php artisan migrate --force
+   docker compose -p lernumi-prod -f compose.production.yaml run --rm api migrate --seed
    docker compose -p lernumi-prod -f compose.production.yaml up -d
    ```
 
-   Chạy từng bước, kiểm tra exit status rồi mới tiếp tục. Phải có file production và secrets đúng trước; repo local không tự biến thành production bằng các lệnh này. Không chạy cả hai bản PHP release cùng lúc trên nano để giả lập blue/green khi chưa đo đủ RAM.
+   Chạy từng bước, kiểm tra exit status rồi mới tiếp tục. Phải có file production và secrets đúng trước; repo local không tự biến thành production bằng các lệnh này. Không chạy cả hai bản API cùng lúc trên nano để giả lập blue/green khi chưa đo đủ RAM.
 
 7. **Smoke test và đo:** `/up`, `/api/v1/health`, đăng nhập + CSRF, tạo/xóa workspace tạm, upload/download file nhỏ rồi tăng dần, thử tool và reboot kiểm tra dữ liệu. Theo dõi trong lúc dùng:
 

@@ -1,7 +1,8 @@
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { signIn } from './sign-in';
 
 type Fixture = { runId: string; assessmentId: string; assessmentName: string; institutionId: string; offeringId: string };
 const repositoryRoot = resolve(__dirname, '../../..');
@@ -9,20 +10,10 @@ const repositoryRoot = resolve(__dirname, '../../..');
 function fixtureCommand<T>(action: 'create' | 'cleanup', runId: string): T {
     // Jenkins selects its isolated test stack through COMPOSE_FILE.
     const composeFileArguments = process.env.COMPOSE_FILE ? [] : ['-f', resolve(repositoryRoot, 'server/compose.yaml')];
-    const output = execFileSync('docker', ['compose', ...composeFileArguments, 'exec', '-T', 'api', 'php', 'scripts/e2e-fixture.php', action, runId], {
+    const output = execFileSync('docker', ['compose', ...composeFileArguments, 'exec', '-T', 'api', 'dotnet', 'Lernumi.Api.dll', 'e2e-fixture', action, runId], {
         cwd: repositoryRoot, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
     });
     return JSON.parse(output.trim()) as T;
-}
-
-async function signIn(page: Page, account: 'teacher' | 'student') {
-    await page.goto('/auth');
-    await page.getByLabel('Email', { exact: true }).fill(`${account}@lernumi.test`);
-    await page.getByLabel('Password', { exact: true }).fill(process.env.E2E_PASSWORD ?? 'LernumiDemo123!');
-    const login = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/v1/auth/login'));
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    expect((await login).status()).toBe(200);
-    await expect(page).toHaveURL(/\/navigation\/dashboard/, { timeout: 60_000 });
 }
 
 test('a learner submits a file and receives an official result from the teacher', async ({ page: learner, browser, baseURL }) => {
